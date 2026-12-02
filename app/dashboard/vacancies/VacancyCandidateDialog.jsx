@@ -14,8 +14,10 @@ import { useEmployeeAdmission } from '../../_components/useEmployeeAdmission';
 import { formatSalaryBr } from '../../../lib/br-masks';
 import { typeShortLabel } from '../../../lib/type-en';
 import { motivatorDimensionLabel } from '../../../lib/ae/motivators-dimensions';
+import { useAppFeedback } from '../../_components/AppFeedback';
+import { cn } from '../../../lib/cn';
 
-export function VacancyCandidateDialog({ row, vacancyId, locale, stages, recruiters, workspaceLoading, onAssign, onClose, onPersonClick, canAdmitCandidate = false }) {
+export function VacancyCandidateDialog({ row, vacancyId, locale, stages, recruiters, workspaceLoading, onAssign, onClose, onPersonClick, onAssessmentDeleted, canAdmitCandidate = false }) {
   const [data, setData] = useState(null);
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(true);
@@ -23,6 +25,8 @@ export function VacancyCandidateDialog({ row, vacancyId, locale, stages, recruit
   const [assigning, setAssigning] = useState(false);
   const [assignmentError, setAssignmentError] = useState('');
   const [saved, setSaved] = useState(false);
+  const [deletingAssessment, setDeletingAssessment] = useState(false);
+  const { confirm, toast, notice } = useAppFeedback();
   const { admit, busyId: admissionBusyId } = useEmployeeAdmission({ locale, onAdmitted: () => { onClose(); onPersonClick?.(row.candidateId, 'journey'); } });
   const openPersonSection = (section) => { onClose(); onPersonClick?.(row.candidateId, section); };
   const stageLabel = (key) => stages.find((stage) => stage.id === key)?.label || key || '—';
@@ -51,6 +55,29 @@ export function VacancyCandidateDialog({ row, vacancyId, locale, stages, recruit
     try { await onAssign(row, value); setSaved(true); }
     catch (err) { setAssignmentError(err.message || t(locale, 'panel.common.error')); }
     finally { setAssigning(false); }
+  };
+
+  const deleteAssessmentForRetake = async () => {
+    if (!row.assessmentId || deletingAssessment) return;
+    const ok = await confirm({
+      message: t(locale, 'recruiting.assessmentRetakeConfirm'),
+      danger: true,
+      confirmLabel: t(locale, 'panel.common.confirmAction'),
+    });
+    if (!ok) return;
+    setDeletingAssessment(true);
+    try {
+      const response = await fetch(`/api/admin/assessments/${encodeURIComponent(row.assessmentId)}`, { method: 'DELETE' });
+      const body = await response.json().catch(() => ({}));
+      if (!response.ok) throw new Error(body?.error || t(locale, 'panel.common.error'));
+      toast(t(locale, 'recruiting.assessmentDeletedForRetake'), 'ok');
+      onAssessmentDeleted?.();
+      onClose();
+    } catch (err) {
+      await notice({ message: err?.message || t(locale, 'panel.common.error'), tone: 'error' });
+    } finally {
+      setDeletingAssessment(false);
+    }
   };
 
   return (
@@ -100,6 +127,7 @@ export function VacancyCandidateDialog({ row, vacancyId, locale, stages, recruit
                   ? <button type="button" className="text-brand-600 underline" onClick={() => openPersonSection('style')}>{motivators.map((key) => motivatorDimensionLabel(key, locale)).join(' · ')}</button>
                   : motivators.length ? motivators.map((key) => motivatorDimensionLabel(key, locale)).join(' · ') : '—'}
               </p>
+              {row.assessmentId ? <button type="button" className={cn(dialogBtnGhostClass, 'mt-3 border-danger/30 bg-danger/[0.06] text-danger')} disabled={deletingAssessment} aria-busy={deletingAssessment || undefined} onClick={() => void deleteAssessmentForRetake()}>{t(locale, deletingAssessment ? 'recruiting.assessmentDeleting' : 'recruiting.allowRetake')}</button> : null}
             </div>
             <div className="space-y-1 text-sm text-ink-muted">
               <p className="m-0 break-all">{t(locale, 'recruiting.linkedinLabel')}: {' '}

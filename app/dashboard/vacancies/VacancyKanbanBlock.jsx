@@ -181,6 +181,7 @@ function VacancyKanbanContent({ tagRefresh, vacancyId, locale, refreshKey = 0, o
     setRows((prev) => prev.map((r) => (cardKey(r) === key ? { ...r, pipelineStage: stage } : r)));
     try {
       let access = null;
+      let responseData = {};
       if (row.pendingTest || !row.assessmentId) {
         const res = await fetch(
           `/api/admin/vacancies/${encodeURIComponent(vacancyId)}/candidates/${encodeURIComponent(row.candidateId)}`,
@@ -190,17 +191,17 @@ function VacancyKanbanContent({ tagRefresh, vacancyId, locale, refreshKey = 0, o
             body: JSON.stringify({ pipelineStage: stage, ...extras }),
           }
         );
-        const data = await res.json().catch(() => ({}));
-        if (!res.ok) throw new Error(data?.error || t(locale, 'panel.common.error'));
-        access = data.access;
+        responseData = await res.json().catch(() => ({}));
+        if (!res.ok) throw new Error(responseData?.error || t(locale, 'panel.common.error'));
+        access = responseData.access;
         setRows((prev) =>
           prev.map((r) => (cardKey(r) === key ? {
             ...r,
             pipelineStage: stage,
-            email: data.email || r.email,
-            rejectionReason: data.rejectionReason ?? null,
-            rejectionReasons: data.rejectionReasons ?? [],
-            startDate: data.startDate ?? extras.startDate ?? r.startDate,
+            email: responseData.email || r.email,
+            rejectionReason: responseData.rejectionReason ?? null,
+            rejectionReasons: responseData.rejectionReasons ?? [],
+            startDate: responseData.startDate ?? extras.startDate ?? r.startDate,
           } : r))
         );
       } else {
@@ -209,23 +210,23 @@ function VacancyKanbanContent({ tagRefresh, vacancyId, locale, refreshKey = 0, o
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ pipelineStage: stage, ...extras }),
         });
-        const data = await res.json().catch(() => ({}));
-        if (!res.ok) throw new Error(data?.error || t(locale, 'panel.common.error'));
-        access = data.access;
+        responseData = await res.json().catch(() => ({}));
+        if (!res.ok) throw new Error(responseData?.error || t(locale, 'panel.common.error'));
+        access = responseData.access;
         setRows((prev) =>
           prev.map((r) => (cardKey(r) === key ? {
             ...r,
             pipelineStage: stage,
-            email: data.email || r.email,
-            rejectionReason: data.rejectionReason ?? null,
-            rejectionReasons: data.rejectionReasons ?? [],
-            startDate: data.startDate ?? extras.startDate ?? r.startDate,
+            email: responseData.email || r.email,
+            rejectionReason: responseData.rejectionReason ?? null,
+            rejectionReasons: responseData.rejectionReasons ?? [],
+            startDate: responseData.startDate ?? extras.startDate ?? r.startDate,
           } : r))
         );
       }
       if (access?.inviteSent === false) toast(t(locale, 'recruiting.hireInviteFailed'), 'warning');
-      if (data.rejectionEmail?.sent === true) toast(t(locale, 'recruiting.rejectionEmailSent'), 'ok');
-      if (data.rejectionEmail?.sent === false) toast(t(locale, 'recruiting.rejectionEmailFailed'), 'warning');
+      if (responseData.rejectionEmail?.sent === true) toast(t(locale, 'recruiting.rejectionEmailSent'), 'ok');
+      if (responseData.rejectionEmail?.sent === false) toast(t(locale, 'recruiting.rejectionEmailFailed'), 'warning');
       onStageChanged?.();
     } catch (e) {
       setRows((prev) => prev.map((r) => (cardKey(r) === key ? { ...r, pipelineStage: row.pipelineStage } : r)));
@@ -399,7 +400,7 @@ function VacancyKanbanContent({ tagRefresh, vacancyId, locale, refreshKey = 0, o
 
   return (
     <div>
-      {selectedRow ? <VacancyCandidateDialog canAdmitCandidate={canAdmitCandidate} key={`${vacancyId}:${selectedCardKey}`} row={selectedRow} vacancyId={vacancyId} locale={locale} stages={stages} recruiters={workspace.recruiters} workspaceLoading={workspaceLoading} onAssign={assignCandidate} onClose={() => setSelectedCardKey(null)} onPersonClick={onPersonClick} /> : null}
+      {selectedRow ? <VacancyCandidateDialog canAdmitCandidate={canAdmitCandidate} key={`${vacancyId}:${selectedCardKey}`} row={selectedRow} vacancyId={vacancyId} locale={locale} stages={stages} recruiters={workspace.recruiters} workspaceLoading={workspaceLoading} onAssign={assignCandidate} onClose={() => setSelectedCardKey(null)} onPersonClick={onPersonClick} onAssessmentDeleted={() => onStageChanged?.()} /> : null}
       <div className="mb-3 flex flex-wrap items-center gap-3">
         <span className="font-mono text-xs uppercase tracking-[1.5px] text-ink-muted">
           {t(locale, 'recruiting.pipelineTitle')}
