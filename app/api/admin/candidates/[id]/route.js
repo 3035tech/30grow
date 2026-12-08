@@ -21,6 +21,7 @@ import { normalizeLocale } from '../../../../../lib/i18n.js';
 import { finishEmployeeEmailChange, isValidEmployeeEmail, revokeEmployeeAccessForEmailChange } from '../../../../../lib/employee/employee-auth.js';
 import { EMPLOYMENT_STATUS, WORK_FORMATS } from '../../../../../lib/domain-status.js';
 import { normalizeTimeClockOverride } from '../../../../../lib/people/time-clock-eligibility.js';
+import { correctTimeEmploymentHistory } from '../../../../../lib/people/time-clock-history-admin.js';
 import { CANDIDATE_AUDIT_PRESENCE_FIELDS, CANDIDATE_AUDIT_VALUE_FIELDS, diffAuditFields } from '../../../../../lib/audit-changes.js';
 
 export async function GET(request, props) {
@@ -185,6 +186,13 @@ export async function PATCH(request, props) {
     if (!requireAnyCapability(payload, [CAP.DP_VIEW, CAP.TEAM_VIEW])) return apiError(request, ERR.UNAUTHORIZED, 401);
     if (!body.dpProfile || typeof body.dpProfile !== 'object' || Array.isArray(body.dpProfile)) return apiError(request, ERR.INVALID_DATA, 400);
   }
+  const hasAdmissionCorrection = body.admissionCorrection !== undefined;
+  if (hasAdmissionCorrection) {
+    if (!requireAnyCapability(payload, [CAP.DP_VIEW, CAP.TEAM_VIEW])) return apiError(request, ERR.UNAUTHORIZED, 401);
+    if (!body.admissionCorrection || typeof body.admissionCorrection !== 'object' || Array.isArray(body.admissionCorrection)) {
+      return apiError(request, ERR.INVALID_DATA, 400);
+    }
+  }
   const profile = normalizeCandidateProfile(body);
   const hasHrNotes = body.hrNotes !== undefined;
   const hasProfile = Object.values(profile).some((v) => v != null);
@@ -200,13 +208,17 @@ export async function PATCH(request, props) {
     return apiError(request, ERR.UNAUTHORIZED, 401);
   }
 
-  if (!hasHrNotes && !hasProfile && !hasName && !hasBirthDate && !hasExtendedProfile) {
+  if (!hasHrNotes && !hasProfile && !hasName && !hasBirthDate && !hasExtendedProfile && !hasAdmissionCorrection) {
     return apiError(request, ERR.NO_FIELDS_TO_UPDATE, 400);
   }
 
   const sets = [];
   const sqlParams = [id];
   let n = 2;
+  if (hasAdmissionCorrection) {
+    sets.push(`start_date = $${n++}::date`);
+    sqlParams.push(body.admissionCorrection.startDate);
+  }
 
   if (hasName) {
     const name = titleCasePersonName(body.fullName || body.name).slice(0, 200);
@@ -343,6 +355,19 @@ export async function PATCH(request, props) {
     if (changed && (!/^\d{4}-\d{2}-\d{2}$/.test(effectiveDate || '') || Number.isNaN(Date.parse(effectiveDate)) || new Date(effectiveDate).toISOString().slice(0, 10) !== effectiveDate)) {
       return { errorCode: ERR.INVALID_DATA };
     }
+    if (hasAdmissionCorrection) {
+      const correction = await correctTimeEmploymentHistory({
+        ...body.admissionCorrection,
+        companyId: previous.rows[0].companyId,
+        candidateId: id,
+      }, (callback) => callback(db));
+      if (!correction.ok) {
+        return {
+          errorCode: correction.errorCode,
+          status: httpStatusForError(correction.errorCode),
+        };
+      }
+    }
     const result = await db.query(
     `UPDATE candidates SET ${sets.join(', ')}
      WHERE id = $1
@@ -406,6 +431,18 @@ export async function PATCH(request, props) {
     targetType: 'candidate',
     targetId: String(id),
     metadata: { changes: up.changes },
+  });
+  if (hasAdmissionCorrection) await auditFromRequest(request, {
+    actorUserId: payload.userId || null,
+    companyId: up.auditCompanyId,
+    action: 'time_clock.employment_history_correct',
+    targetType: 'candidate',
+    targetId: String(id),
+    metadata: {
+      effectiveOn: body.admissionCorrection.effectiveOn,
+      startDate: body.admissionCorrection.startDate,
+      reason: body.admissionCorrection.reason,
+    },
   });
 
   let portalAccessReset = null;

@@ -304,7 +304,9 @@ export function TimeClockScheduleBlock({
             body: JSON.stringify({ ...values, companyId }),
           },
         );
-        await afterSave(`${KS}.saved`);
+        toast(t(locale, 'timeShift.historySaved'), 'ok');
+        await load();
+        onChanged?.();
       },
     });
   };

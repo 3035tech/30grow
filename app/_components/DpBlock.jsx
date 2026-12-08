@@ -42,6 +42,7 @@ import {
 } from '../../lib/domain-status.js';
 import { leaveInclusiveDays } from '../../lib/leave-days.js';
 import { resolveTimeClockEligibility } from '../../lib/people/time-clock-eligibility.js';
+import { localIsoToday } from '../../lib/time-clock-format.js';
 
 function formatDate(value, locale) {
   if (!value) return '—';
@@ -269,6 +270,19 @@ export function DpBlock({ locale, candidateId, employmentStatus, companyId, navi
       title: t(locale, 'panel.dp.editProfile'),
       confirmLabel: t(locale, 'panel.dp.save'),
       submit: async (values) => {
+        const currentStartDate = candidate?.startDate ? String(candidate.startDate).slice(0, 10) : '';
+        const nextStartDate = values.admissionStartDate ? String(values.admissionStartDate).slice(0, 10) : '';
+        const admissionCorrection = nextStartDate && nextStartDate !== currentStartDate
+          ? {
+              effectiveOn: values.admissionEffectiveOn,
+              startDate: nextStartDate,
+              reason: values.admissionReason,
+            }
+          : undefined;
+        const dpProfileValues = { ...values };
+        delete dpProfileValues.admissionStartDate;
+        delete dpProfileValues.admissionEffectiveOn;
+        delete dpProfileValues.admissionReason;
         const activatingPoint = !resolveTimeClockEligibility({ workFormat: candidate?.workFormat }).enabled
           && resolveTimeClockEligibility({ workFormat: values.workFormat }).enabled;
         if ([values.phone, values.emergencyPhone].some(value => value && (String(value).replace(/\D/g, '').length < 10 || String(value).replace(/\D/g, '').length > 15))) {
@@ -291,7 +305,8 @@ export function DpBlock({ locale, candidateId, employmentStatus, companyId, navi
             workFormatEffectiveDate: values.workFormatEffectiveDate,
             workHistory: values.workHistory,
             birthDate: values.birthDate,
-            dpProfile: values,
+            admissionCorrection,
+            dpProfile: dpProfileValues,
           }),
         });
         const data = await res.json().catch(() => ({}));
@@ -309,9 +324,10 @@ export function DpBlock({ locale, candidateId, employmentStatus, companyId, navi
             })
             .catch(() => setShowPointSetupPrompt(true));
         }
+        if (admissionCorrection) toast(t(locale, 'timeShift.historySaved'), 'ok');
         if (portalAccessReset) {
           toast(t(locale, portalAccessReset.inviteSent ? 'panel.dp.emailChangedInviteSent' : 'panel.dp.emailChangedInviteFailed'), portalAccessReset.inviteSent ? 'ok' : 'info');
-        } else {
+        } else if (!admissionCorrection) {
           toast(t(locale, 'panel.dp.saved'), 'ok');
         }
         await load();
@@ -462,6 +478,44 @@ export function DpBlock({ locale, candidateId, employmentStatus, companyId, navi
           label: t(locale, 'panel.dp.workFormatEffectiveDate'),
           showWhen: values => (values.workFormat || '') !== (candidate?.workFormat || ''),
           width: 'half',
+        },
+        {
+          key: 'admissionStartDate',
+          type: 'date',
+          label: t(locale, 'timeShift.admission'),
+          defaultValue: candidate?.startDate ? String(candidate.startDate).slice(0, 10) : '',
+          required: Boolean(candidate?.startDate),
+          help: t(locale, 'timeShift.admissionEditHelp'),
+          validate: (value, values) => {
+            const next = String(value || '').slice(0, 10);
+            const current = candidate?.startDate ? String(candidate.startDate).slice(0, 10) : '';
+            if (!next || next === current) return null;
+            const effectiveOn = String(values.admissionEffectiveOn || '');
+            return effectiveOn && next > effectiveOn ? t(locale, 'errors.INVALID_DATE') : null;
+          },
+        },
+        {
+          key: 'admissionEffectiveOn',
+          type: 'date',
+          label: t(locale, 'panel.timeClockSchedule.validFrom'),
+          defaultValue: localIsoToday(),
+          required: true,
+          showWhen: values => Boolean(values.admissionStartDate && String(values.admissionStartDate).slice(0, 10) !== (candidate?.startDate ? String(candidate.startDate).slice(0, 10) : '')),
+          validate: (value, values) => {
+            const effectiveOn = String(value || '');
+            const startDate = String(values.admissionStartDate || '').slice(0, 10);
+            if (effectiveOn > localIsoToday() || (startDate && startDate > effectiveOn)) return t(locale, 'errors.INVALID_DATE');
+            return null;
+          },
+        },
+        {
+          key: 'admissionReason',
+          type: 'textarea',
+          label: t(locale, 'timeShift.evidence'),
+          rows: 2,
+          required: true,
+          showWhen: values => Boolean(values.admissionStartDate && String(values.admissionStartDate).slice(0, 10) !== (candidate?.startDate ? String(candidate.startDate).slice(0, 10) : '')),
+          validate: value => String(value || '').trim().length >= 10 ? null : t(locale, 'timeShift.evidence'),
         },
         {
           key: 'workHistory',
