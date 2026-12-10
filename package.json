@@ -66,7 +66,7 @@
     "ioredis": "^6.0.0",
     "jose": "6.2.18",
     "jsonwebtoken": "^9.0.2",
-    "next": "16.4.6",
+    "next": "16.5.0",
     "nodemailer": "10.6.1",
     "pdf-lib": "^1.17.1",
     "pdf-parse": "^1.1.1",
@@ -83,7 +83,7 @@
     "@playwright/test": "^1.65.1",
     "autoprefixer": "^10.7.0",
     "eslint": "10.15.0",
-    "eslint-config-next": "16.4.6",
+    "eslint-config-next": "16.5.0",
     "postcss": "^8.5.33",
     "tailwindcss": "^3.4.19"
   },
